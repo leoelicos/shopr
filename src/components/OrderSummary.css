@@ -1,0 +1,37 @@
+.order-lines {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.order-line {
+  display: grid;
+  grid-template-columns: 64px 1fr auto;
+  gap: var(--space-3);
+  align-items: center;
+  padding-block: var(--space-3);
+  border-top: 1px solid var(--line);
+}
+.order-line:first-child {
+  border-top: 0;
+}
+.order-line-img img {
+  width: 64px;
+  height: 64px;
+  object-fit: cover;
+  border-radius: var(--radius-s);
+}
+.order-line-body {
+  display: grid;
+}
+.order-line-body a {
+  color: var(--text);
+  font-weight: 700;
+}
+.order-line-meta {
+  font-size: var(--step--1);
+  color: var(--muted);
+}
+.order-line-total {
+  font-weight: 700;
+}

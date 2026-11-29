@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>shopr · small things, fast</title>
+    <meta
+      name="description"
+      content="shopr is a fast, accessible little shop: snacks, home goods, gadgets, books and toys with Stripe checkout."
+    />
+    <meta name="theme-color" content="#f6f3ec" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0d0e0f" media="(prefers-color-scheme: dark)" />
+    <meta name="color-scheme" content="light dark" />
+    <meta property="og:title" content="shopr · small things, fast" />
+    <meta
+      property="og:description"
+      content="A fast, accessible shopping cart built with React 19, GraphQL Yoga, MongoDB and Stripe."
+    />
+    <meta property="og:type" content="website" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon.png" type="image/png" sizes="100x100" />
+    <link rel="apple-touch-icon" href="/logo192.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <script>
+      // Apply the saved theme before first paint (no flash). Falls back to the OS setting.
+      try {
+        var t = localStorage.getItem('shopr-theme');
+        if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+      } catch (e) {}
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <noscript
+      ><p style="padding: 2rem; font-family: system-ui">
+        shopr needs JavaScript to run the cart and checkout.
+      </p></noscript
+    >
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
