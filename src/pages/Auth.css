@@ -1,0 +1,22 @@
+.auth {
+  display: grid;
+  place-items: center;
+}
+.auth-card {
+  width: min(100%, 30rem);
+  padding: clamp(1.5rem, 4vw, 2.5rem);
+}
+.auth-card .page-title {
+  font-size: var(--step-3);
+  margin-block: var(--space-2) var(--space-3);
+}
+.auth-alt {
+  color: var(--muted);
+}
+.auth-demo {
+  margin: var(--space-5) 0 0;
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--line);
+  font-size: var(--step--1);
+  color: var(--muted);
+}

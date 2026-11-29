@@ -1,0 +1,92 @@
+.card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+  transition:
+    translate 0.3s var(--ease),
+    box-shadow 0.3s var(--ease),
+    border-color 0.3s var(--ease);
+}
+.card:hover {
+  translate: 0 -4px;
+  box-shadow: var(--shadow);
+  border-color: var(--line-strong);
+}
+.card:has(.card-link:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+.card-img img {
+  width: 100%;
+  aspect-ratio: 3 / 2;
+  object-fit: cover;
+  background: var(--surface-2);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .card-img img {
+    transition: scale 0.5s var(--ease);
+  }
+  .card:hover .card-img img {
+    scale: 1.04;
+  }
+}
+.card-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-4) var(--space-5);
+}
+.card-cat {
+  margin: 0;
+}
+.card-title {
+  font-size: var(--step-2);
+}
+.card-link {
+  color: var(--text);
+  text-decoration: none;
+}
+.card-link:focus-visible {
+  outline: none;
+}
+/* Whole card is clickable via the title link; the Add button sits above it. */
+.card-link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+.card-tagline {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--step--1);
+}
+.card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-top: auto;
+  padding-top: var(--space-3);
+}
+.card-price {
+  margin: 0;
+  font-size: var(--step-1);
+  font-weight: 700;
+}
+.card-add {
+  position: relative;
+  z-index: 2;
+}
+.card-stock {
+  margin: 0;
+  font-size: var(--step--1);
+  font-weight: 600;
+  color: var(--accent-text);
+}
