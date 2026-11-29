@@ -19,6 +19,11 @@ const schema = z.object({
     .trim()
     .optional()
     .transform((v) => v || undefined),
+  STRIPE_WEBHOOK_SECRET: z
+    .string()
+    .trim()
+    .optional()
+    .transform((v) => v || undefined),
   APP_URL: z
     .url()
     .optional()

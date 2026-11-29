@@ -4,7 +4,7 @@
  * `npm start` and the Playwright suite. On Vercel, api/graphql.ts is used instead.
  */
 import { createReadStream, existsSync, statSync } from 'node:fs';
-import { createServer } from 'node:http';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { extname, join, normalize, resolve } from 'node:path';
 
 try {
@@ -16,6 +16,7 @@ try {
 const { env } = await import('./env.js');
 const { connectDb } = await import('./db.js');
 const { createShoprYoga } = await import('./yoga.js');
+const { handleStripeWebhook } = await import('./webhook.js');
 
 const yoga = createShoprYoga();
 const dist = resolve(import.meta.dirname, '../dist');
@@ -43,9 +44,32 @@ const SECURITY_HEADERS = {
   'content-security-policy': "frame-ancestors 'none'",
 };
 
+/** Bridge Node's req/res to the Fetch-style webhook handler (raw body preserved for signature checks). */
+async function webhook(req: IncomingMessage, res: ServerResponse) {
+  try {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk as Buffer);
+    const headers = new Headers();
+    for (const [k, v] of Object.entries(req.headers)) if (typeof v === 'string') headers.set(k, v);
+    const body = req.method === 'GET' || req.method === 'HEAD' ? undefined : Buffer.concat(chunks);
+    const response = await handleStripeWebhook(
+      new Request(new URL(req.url ?? '/', 'http://localhost'), {
+        method: req.method ?? 'GET',
+        headers,
+        body,
+      }),
+    );
+    res.writeHead(response.status, Object.fromEntries(response.headers)).end(await response.text());
+  } catch (error) {
+    console.error('[webhook]', error);
+    res.writeHead(500, { 'content-type': 'application/json' }).end('{"error":"Webhook handler failed."}');
+  }
+}
+
 const server = createServer((req, res) => {
   const url = new URL(req.url ?? '/', 'http://localhost');
   if (url.pathname.startsWith('/graphql')) return void yoga(req, res);
+  if (url.pathname === '/api/stripe-webhook') return void webhook(req, res);
 
   if (!hasDist) {
     res

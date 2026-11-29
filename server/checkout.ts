@@ -127,16 +127,21 @@ export async function createCheckoutSession(ctx: Context, rawItems: unknown) {
   return { url: session.url, demo: false };
 }
 
-export async function checkoutResult(ctx: Context, sessionId: string) {
-  if (!ctx.userId) throw unauthenticated();
-  const existing = await findOrder(ctx.userId, sessionId);
-  if (existing || sessionId.startsWith('demo_')) return existing;
-
+/**
+ * Record the order for a paid Stripe Checkout Session. Safe to call any number of
+ * times (success page, webhook retries): recordOrder is idempotent per session.
+ */
+export async function fulfilCheckoutSession(
+  sessionId: string,
+  expectedUserId?: string,
+): Promise<string | null> {
   const stripe = getStripe();
   if (!stripe) return null;
 
   const session = await stripe.checkout.sessions.retrieve(sessionId);
-  if (session.client_reference_id !== ctx.userId || session.payment_status !== 'paid') return null;
+  const userId = session.client_reference_id;
+  if (!userId || session.payment_status !== 'paid') return null;
+  if (expectedUserId && userId !== expectedUserId) return null;
 
   const lineItems = await stripe.checkout.sessions.listLineItems(sessionId, {
     limit: 100,
@@ -164,6 +169,15 @@ export async function checkoutResult(ctx: Context, sessionId: string) {
       : [];
   });
 
-  await recordOrder(ctx.userId, lines, sessionId);
-  return findOrder(ctx.userId, sessionId);
+  await recordOrder(userId, lines, sessionId);
+  return userId;
+}
+
+export async function checkoutResult(ctx: Context, sessionId: string) {
+  if (!ctx.userId) throw unauthenticated();
+  const existing = await findOrder(ctx.userId, sessionId);
+  if (existing || sessionId.startsWith('demo_')) return existing;
+
+  const userId = await fulfilCheckoutSession(sessionId, ctx.userId);
+  return userId ? findOrder(ctx.userId, sessionId) : null;
 }
