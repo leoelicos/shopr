@@ -2,6 +2,8 @@
 
 A fast, accessible little shop: browse twelve small things, filter and search, add to a cart and pay with Stripe Checkout. Rebuilt in 2026 on a modern, fully typed stack with WCAG 2.2 AA as a hard requirement, not an afterthought.
 
+![shopr home page](docs/screenshots/home.png)
+
 ## Stack
 
 | Layer      | Choice                                                                                         |
@@ -48,22 +50,60 @@ First time running e2e: `npx playwright install chromium`.
 
 Copy `.env.example` to `.env`. Everything is optional in development.
 
-| Variable            | Needed in production | Notes                                                                                              |
-| ------------------- | -------------------- | -------------------------------------------------------------------------------------------------- |
-| `MONGODB_URI`       | Yes                  | MongoDB Atlas (or any MongoDB) connection string. Empty in dev = in-memory database.               |
-| `SESSION_SECRET`    | Yes (≥ 32 chars)     | Signs the session JWT. `node -e "console.log(crypto.randomBytes(32).toString('base64url'))"`       |
-| `STRIPE_SECRET_KEY` | For real payments    | `sk_test_…` or `sk_live_…`. Empty = demo checkout. No publishable key is needed (hosted Checkout). |
-| `APP_URL`           | Recommended          | Public origin used for Stripe success/cancel URLs. Defaults to the request origin.                 |
-| `PORT`              | No                   | Port for `npm start` / the dev API. Default `3001`.                                                |
+| Variable                | Needed in production    | Notes                                                                                                                           |
+| ----------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `MONGODB_URI`           | Yes                     | MongoDB Atlas (or any MongoDB) connection string. Empty in dev = in-memory database.                                            |
+| `SESSION_SECRET`        | Yes (≥ 32 chars)        | Signs the session JWT. `node -e "console.log(crypto.randomBytes(32).toString('base64url'))"`                                    |
+| `STRIPE_SECRET_KEY`     | For real payments       | `sk_test_…` or `sk_live_…`. Empty = demo checkout. No publishable key is needed (hosted Checkout).                              |
+| `STRIPE_WEBHOOK_SECRET` | Recommended with Stripe | `whsec_…` signing secret for `/api/stripe-webhook`. Without it, orders are still recorded when the shopper lands on `/success`. |
+| `APP_URL`               | Recommended             | Public origin used for Stripe success/cancel URLs. Defaults to the request origin.                                              |
+| `PORT`                  | No                      | Port for `npm start` / the dev API. Default `3001`.                                                                             |
 
 ## Deploying to Vercel
 
 1. Import the repo in Vercel (framework preset **Vite** is picked up from `vercel.json`).
-2. Add `MONGODB_URI`, `SESSION_SECRET`, `STRIPE_SECRET_KEY` and `APP_URL` in Project → Settings → Environment Variables.
+2. Add `MONGODB_URI`, `SESSION_SECRET`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` and `APP_URL` in Project → Settings → Environment Variables.
 3. Seed the database once: `MONGODB_URI=… npm run seed`.
-4. Deploy. `api/graphql.ts` runs as a Vercel Function; `/graphql` is rewritten to it and every other path falls back to the SPA.
+4. Deploy. `api/graphql.ts` and `api/stripe-webhook.ts` run as Vercel Functions; `/graphql` is rewritten to it and every other path falls back to the SPA.
 
 Atlas tip: allow Vercel's egress (or `0.0.0.0/0` with a strong password) in Network Access.
+
+## Stripe webhook
+
+Orders are recorded idempotently (once per Checkout Session) from two places: the `/success` page, and the webhook at `POST /api/stripe-webhook`, which covers shoppers who close the tab after paying.
+
+1. Stripe Dashboard → Developers → Webhooks → **Add endpoint**: `https://<your-domain>/api/stripe-webhook`.
+2. Events: `checkout.session.completed` and `checkout.session.async_payment_succeeded`.
+3. Copy the signing secret into `STRIPE_WEBHOOK_SECRET`.
+
+Every request's `Stripe-Signature` is verified against the raw body. The session is then re-fetched from Stripe, so only paid, trusted data is recorded. Locally: `stripe listen --forward-to localhost:3001/api/stripe-webhook`.
+
+## Offline and install (PWA)
+
+Production builds register a small, hand-written service worker (`public/sw.js`) and ship a web app manifest, so shopr can be installed and browsed offline.
+
+- **Never cached:** `/graphql` and `/api/*` (auth, prices, checkout, orders, webhooks) and anything that isn't a same-origin `GET`.
+- **Pages are network-first.** A new deploy shows up as soon as you're online; the cached shell is only a fallback.
+- Hashed `/assets/*` are cache-first; images and fonts are stale-while-revalidate. Both caches are size-capped.
+- Route chunks are prefetched when the browser is idle, so pages you haven't opened yet still work offline.
+- When a new service worker is ready, a polite "Reload to update" prompt appears. Nothing reloads without asking.
+- Offline, a banner explains that log in and checkout need a connection.
+- To turn it off, delete `registerServiceWorker()` from `src/main.tsx` and ship a no-op `sw.js` (or unregister it in DevTools → Application).
+
+## Screenshots
+
+|                                                                    |                                                  |
+| ------------------------------------------------------------------ | ------------------------------------------------ |
+| ![Catalog filtered to toys](docs/screenshots/catalog-filtered.png) | ![Product page](docs/screenshots/product.png)    |
+| ![Cart dialog](docs/screenshots/cart.png)                          | ![Checkout](docs/screenshots/checkout.png)       |
+| ![Signup with error summary](docs/screenshots/signup-errors.png)   | ![Order confirmed](docs/screenshots/success.png) |
+
+<p>
+  <img src="docs/screenshots/mobile-dark-home.png" alt="Home on a phone in dark mode" width="260" />
+  <img src="docs/screenshots/mobile-dark-product.png" alt="Product page on a phone in dark mode" width="260" />
+</p>
+
+Regenerate with `npm run build && npm start`, then `npm run screenshots`.
 
 ## Accessibility
 
