@@ -1,0 +1,15 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "printWidth": 110,
+  "singleQuote": true,
+  "semi": true,
+  "trailingComma": "all",
+  "ignorePatterns": [
+    "src/gql/**",
+    "server/generated/**",
+    "package-lock.json",
+    "dist/**",
+    "playwright-report/**",
+    "test-results/**"
+  ]
+}
