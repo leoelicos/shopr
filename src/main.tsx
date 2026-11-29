@@ -6,7 +6,8 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { RouterProvider } from 'react-router/dom';
 import { GraphQLRequestError } from './lib/graphql';
-import { router } from './router';
+import { registerServiceWorker } from './lib/pwa';
+import { prefetchRoutes, router } from './router';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -35,3 +36,6 @@ createRoot(root).render(
     </QueryClientProvider>
   </StrictMode>,
 );
+
+registerServiceWorker();
+if (import.meta.env.PROD) window.addEventListener('load', prefetchRoutes);

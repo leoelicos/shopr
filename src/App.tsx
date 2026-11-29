@@ -7,6 +7,7 @@ import {
   useLocation,
   useRouteError,
 } from 'react-router';
+import { AppStatus } from './components/AppStatus';
 import { CartDrawer } from './components/CartDrawer';
 import { Footer } from './components/Footer';
 import { Header } from './components/Header';
@@ -52,6 +53,7 @@ function Shell({ children }: { children: React.ReactNode }) {
       <Footer />
       <CartDrawer />
       <LiveRegion />
+      <AppStatus />
     </>
   );
 }
@@ -66,10 +68,41 @@ export function Layout() {
   );
 }
 
+const CHUNK_ERROR = /dynamically imported module|Importing a module script failed|error loading dynamically/i;
+const RELOAD_KEY = 'shopr-chunk-reload';
+
 export function RouteError() {
   const error = useRouteError();
   const status = isRouteErrorResponse(error) ? error.status : 500;
+  const chunkFailed = error instanceof Error && CHUNK_ERROR.test(error.message);
+  const offline = chunkFailed && !navigator.onLine;
   if (import.meta.env.DEV) console.error(error);
+
+  // Online + missing chunk usually means a new deploy replaced the old files: reload once.
+  useEffect(() => {
+    if (chunkFailed && navigator.onLine && !sessionStorage.getItem(RELOAD_KEY)) {
+      sessionStorage.setItem(RELOAD_KEY, '1');
+      window.location.reload();
+    }
+  }, [chunkFailed]);
+
+  if (offline) {
+    return (
+      <Shell>
+        <section className="container page narrow">
+          <p className="eyebrow">Offline</p>
+          <PageTitle title="You’re offline">This page isn’t saved for offline use yet.</PageTitle>
+          <p className="lede">Reconnect and try again, or go back to a page you’ve already visited.</p>
+          <div className="actions">
+            <button type="button" className="btn btn-primary" onClick={() => window.location.reload()}>
+              Try again
+            </button>
+          </div>
+        </section>
+      </Shell>
+    );
+  }
+
   return (
     <Shell>
       <section className="container page narrow">
