@@ -65,7 +65,9 @@ export const useCart = create<CartState>()(
     }),
     {
       name: 'shopr-cart',
-      version: 2,
+      // v3: product ids became UUIDs (Postgres). Older carts can't be priced, so start fresh.
+      version: 3,
+      migrate: () => ({ lines: [] }),
       storage: createJSONStorage(() => localStorage),
       partialize: (s) => ({ lines: s.lines }),
     },

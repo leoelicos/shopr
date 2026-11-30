@@ -16,12 +16,12 @@ export default defineConfig({
     { name: 'desktop', use: { ...devices['Desktop Chrome'] } },
     { name: 'mobile', use: { ...devices['Pixel 7'] } },
   ],
-  // Built storefront + API on one port, backed by a seeded in-memory MongoDB and demo checkout.
+  // Built storefront + API on one port, backed by a seeded in-memory Postgres (PGlite) and demo checkout.
   webServer: {
     command: 'npm run build && tsx server/main.ts',
     url: `http://localhost:${PORT}`,
     reuseExistingServer: !process.env.CI,
     timeout: 180_000,
-    env: { PORT: String(PORT), MONGODB_URI: '', STRIPE_SECRET_KEY: '' },
+    env: { PORT: String(PORT), DATABASE_URL: '', STRIPE_SECRET_KEY: '' },
   },
 });

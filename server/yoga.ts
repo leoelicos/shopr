@@ -44,11 +44,12 @@ export function createShoprYoga(graphqlEndpoint = '/graphql') {
     maskedErrors: env().NODE_ENV === 'production',
     plugins: [csrfHeaderPlugin(), responseCookiesPlugin()],
     context: async ({ request }) => {
-      await connectDb();
+      const db = await connectDb();
       const cookies: string[] = [];
       pendingCookies.set(request, cookies);
       const url = new URL(request.url);
       return {
+        db,
         request,
         userId: await readSession(request),
         setCookie: (c) => cookies.push(c),

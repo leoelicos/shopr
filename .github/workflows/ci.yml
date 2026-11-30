@@ -25,6 +25,34 @@ jobs:
       - run: npm ci
       - run: npm run check
 
+  postgres:
+    name: Migrations + API tests on Postgres 17
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: shopr
+          POSTGRES_PASSWORD: shopr
+          POSTGRES_DB: shopr_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U shopr" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://shopr:shopr@localhost:5432/shopr_test
+      TEST_DATABASE_URL: postgres://shopr:shopr@localhost:5432/shopr_test
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run db:migrate
+      - name: Migrations are up to date with the schema
+        run: npx drizzle-kit generate && test -z "$(git status --porcelain drizzle)"
+      - run: npx vitest run --project api
+
   e2e:
     name: Playwright + axe (WCAG 2.2 AA)
     runs-on: ubuntu-latest

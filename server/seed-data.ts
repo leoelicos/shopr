@@ -1,5 +1,8 @@
 import { slugify } from '../shared/validation.js';
-import { Category, Product, User } from './models/index.js';
+import { sql } from 'drizzle-orm';
+import type { Db } from './db.js';
+import * as schema from './db/schema.js';
+import { hashPassword } from './passwords.js';
 
 export const categories = ['Food', 'Household', 'Electronics', 'Books', 'Toys'] as const;
 type CategoryName = (typeof categories)[number];
@@ -155,37 +158,66 @@ export const demoUsers = [
   { firstName: 'Elijah', lastName: 'Holt', email: 'eholt@testmail.com', password: 'password12345' },
 ];
 
-/** Wipes and reseeds categories, products and demo users. */
-export async function seedDatabase(): Promise<void> {
-  await Promise.all([Category.deleteMany({}), Product.deleteMany({}), User.deleteMany({})]);
-  await Promise.all([Category.syncIndexes(), Product.syncIndexes(), User.syncIndexes()]);
+/** Wipes and reseeds categories, products, demo users and one demo order. */
+export async function seedDatabase(db: Db): Promise<void> {
+  const { categories: cats, orderItems, orders, products: prods, users } = schema;
+  await db.transaction(async (tx) => {
+    await tx.execute(
+      sql`truncate table ${orderItems}, ${orders}, ${users}, ${prods}, ${cats} restart identity cascade`,
+    );
 
-  const cats = await Category.insertMany(categories.map((name) => ({ name, slug: slugify(name) })));
-  const catId = new Map(cats.map((c) => [c.name, c._id]));
+    const catRows = await tx
+      .insert(cats)
+      .values(categories.map((name) => ({ name, slug: slugify(name) })))
+      .returning();
+    const catId = new Map(catRows.map((c) => [c.name, c.id]));
 
-  const docs = await Product.insertMany(
-    products.map((p, rank) => ({ ...p, slug: slugify(p.name), rank, category: catId.get(p.category) })),
-  );
+    const productRows = await tx
+      .insert(prods)
+      .values(
+        products.map(({ category, ...p }, rank) => {
+          const categoryId = catId.get(category);
+          if (!categoryId) throw new Error(`Unknown category ${category}`);
+          return { ...p, slug: slugify(p.name), rank, categoryId };
+        }),
+      )
+      .returning();
 
-  const [cookies, coffee] = docs;
-  for (const [i, u] of demoUsers.entries()) {
-    const user = new User(u);
-    if (i === 0 && cookies && coffee) {
-      user.orders.push({
-        purchaseDate: new Date('2026-11-01T09:30:00Z'),
-        items: [cookies, coffee].map((p, j) => ({
-          product: p._id,
-          slug: p.slug,
-          name: p.name,
-          image: p.image,
-          imageAlt: p.imageAlt,
-          priceCents: p.priceCents,
-          quantity: j === 0 ? 2 : 1,
-        })),
-        totalCents: cookies.priceCents * 2 + coffee.priceCents,
-        checkoutSessionId: 'seed_order_1',
-      });
+    const userRows = await tx
+      .insert(users)
+      .values(
+        await Promise.all(
+          demoUsers.map(async ({ password, ...u }) => ({ ...u, passwordHash: await hashPassword(password) })),
+        ),
+      )
+      .returning({ id: users.id });
+
+    const [cookies, coffee] = productRows;
+    const pamela = userRows[0];
+    if (cookies && coffee && pamela) {
+      const [order] = await tx
+        .insert(orders)
+        .values({
+          userId: pamela.id,
+          purchasedAt: new Date('2026-11-01T09:30:00Z'),
+          totalCents: cookies.priceCents * 2 + coffee.priceCents,
+          checkoutSessionId: 'seed_order_1',
+        })
+        .returning({ id: orders.id });
+      if (order) {
+        await tx.insert(orderItems).values(
+          [cookies, coffee].map((p, j) => ({
+            orderId: order.id,
+            productId: p.id,
+            slug: p.slug,
+            name: p.name,
+            image: p.image,
+            imageAlt: p.imageAlt,
+            priceCents: p.priceCents,
+            quantity: j === 0 ? 2 : 1,
+          })),
+        );
+      }
     }
-    await user.save();
-  }
+  });
 }

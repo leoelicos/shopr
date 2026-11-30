@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { connectDb, disconnectDb } from './db.js';
-import { Product, User } from './models/index.js';
 import { seedDatabase } from './seed-data.js';
+import { getProduct, passwordHashFor, setStock } from './test-db.js';
 import { CSRF_HEADER, createShoprYoga } from './yoga.js';
 
 const yoga = createShoprYoga();
@@ -50,7 +50,7 @@ beforeAll(async () => {
   await connectDb();
 });
 beforeEach(async () => {
-  await seedDatabase();
+  await seedDatabase(await connectDb());
 });
 afterAll(async () => {
   await disconnectDb();
@@ -74,6 +74,10 @@ describe('catalog', () => {
     );
     expect(search.body.data?.products.map((p) => p.name)).toEqual(['Canned Coffee']);
 
+    // LIKE wildcards are matched literally.
+    const pct = await call<{ products: unknown[] }>(`{ products(filter: { search: "%" }) { name } }`);
+    expect(pct.body.data?.products).toEqual([]);
+
     // Regex metacharacters are escaped, not executed.
     const weird = await call<{ products: unknown[] }>(`{ products(filter: { search: ".*" }) { name } }`);
     expect(weird.body.data?.products).toEqual([]);
@@ -96,8 +100,7 @@ describe('auth', () => {
 
   it('never returns the password hash', async () => {
     await signup();
-    const doc = await User.findOne({ email: 'ada@example.com' }).select('+password').lean();
-    expect(doc?.password).toMatch(/^\$2[aby]\$12\$/);
+    expect(await passwordHashFor('ada@example.com')).toMatch(/^\$2[aby]\$12\$/);
   });
 
   it('rejects a duplicate email with a field error', async () => {
@@ -150,19 +153,19 @@ describe('checkout (demo mode, no Stripe key)', () => {
   `;
 
   it('requires login', async () => {
-    const p = await Product.findOne().lean();
-    const r = await call(CHECKOUT, { items: [{ productId: p?._id.toString(), quantity: 1 }] });
+    const p = await getProduct();
+    const r = await call(CHECKOUT, { items: [{ productId: p.id, quantity: 1 }] });
     expect(r.body.errors?.[0]?.extensions?.code).toBe('UNAUTHENTICATED');
   });
 
   it('prices from the database, records the order once and decrements stock', async () => {
     const cookie = await signup();
-    const p = await Product.findOne({ slug: 'camera' }).lean();
+    const p = await getProduct('camera');
     if (!p) throw new Error('seed missing camera');
 
     const r = await call<{ createCheckoutSession: { url: string; demo: boolean } }>(
       CHECKOUT,
-      { items: [{ productId: p._id.toString(), quantity: 2 }] },
+      { items: [{ productId: p.id, quantity: 2 }] },
       { cookie },
     );
     expect(r.body.errors).toBeUndefined();
@@ -176,8 +179,7 @@ describe('checkout (demo mode, no Stripe key)', () => {
     expect(first.body.data).toEqual({ checkoutResult: { totalCents: p.priceCents * 2, itemCount: 2 } });
     expect(again.body.data).toEqual(first.body.data);
 
-    const after = await Product.findById(p._id).lean();
-    expect(after?.quantity).toBe(p.quantity - 2);
+    expect((await getProduct('camera')).quantity).toBe(p.quantity - 2);
 
     const orders = await call<{ me: { orders: unknown[] } }>(`{ me { orders { id } } }`, {}, { cookie });
     expect(orders.body.data?.me.orders).toHaveLength(1);
@@ -185,22 +187,18 @@ describe('checkout (demo mode, no Stripe key)', () => {
 
   it('refuses to sell more than is in stock', async () => {
     const cookie = await signup();
-    const p = await Product.findOneAndUpdate(
-      { slug: 'camera' },
-      { quantity: 1 },
-      { returnDocument: 'after' },
-    ).lean();
-    const r = await call(CHECKOUT, { items: [{ productId: p?._id.toString(), quantity: 2 }] }, { cookie });
+    const p = await setStock('camera', 1);
+    const r = await call(CHECKOUT, { items: [{ productId: p.id, quantity: 2 }] }, { cookie });
     expect(r.body.errors?.[0]?.extensions?.code).toBe('OUT_OF_STOCK');
   });
 
   it('does not let one shopper read another’s order', async () => {
     const a = await signup('a@example.com');
     const b = await signup('b@example.com');
-    const p = await Product.findOne().lean();
+    const p = await getProduct();
     const r = await call<{ createCheckoutSession: { url: string } }>(
       CHECKOUT,
-      { items: [{ productId: p?._id.toString(), quantity: 1 }] },
+      { items: [{ productId: p.id, quantity: 1 }] },
       { cookie: a },
     );
     const sessionId = new URL(r.body.data?.createCheckoutSession.url ?? '').searchParams.get('session_id');

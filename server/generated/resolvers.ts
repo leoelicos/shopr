@@ -1,4 +1,5 @@
 import type { GraphQLResolveInfo } from 'graphql';
+import type { UserParent } from '../serialize.js';
 import type { Context } from '../context.js';
 export type Maybe<T> = T | null;
 export type InputMaybe<T> = Maybe<T>;
@@ -237,7 +238,7 @@ export type ResolversTypes = {
   Query: ResolverTypeWrapper<Record<PropertyKey, never>>;
   SignupInput: SignupInput;
   String: ResolverTypeWrapper<Scalars['String']['output']>;
-  User: ResolverTypeWrapper<User>;
+  User: ResolverTypeWrapper<UserParent>;
 };
 
 /** Mapping between all available schema types and the resolvers parents */
@@ -256,7 +257,7 @@ export type ResolversParentTypes = {
   Query: Record<PropertyKey, never>;
   SignupInput: SignupInput;
   String: Scalars['String']['output'];
-  User: User;
+  User: UserParent;
 };
 
 export type CategoryResolvers<ContextType = Context, ParentType extends ResolversParentTypes['Category'] = ResolversParentTypes['Category']> = {

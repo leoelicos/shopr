@@ -17,8 +17,10 @@ export default defineConfig({
         test: {
           name: 'api',
           environment: 'node',
+          // Files share one database when TEST_DATABASE_URL is set, so run them one at a time.
+          fileParallelism: false,
           include: ['server/**/*.test.ts'],
-          env: { NODE_ENV: 'test', MONGODB_URI: '', STRIPE_SECRET_KEY: '' },
+          env: { NODE_ENV: 'test', DATABASE_URL: process.env.TEST_DATABASE_URL ?? '', STRIPE_SECRET_KEY: '' },
           testTimeout: 60_000,
           hookTimeout: 120_000,
         },

@@ -2,6 +2,7 @@ import { jwtVerify, SignJWT } from 'jose';
 import { env } from './env.js';
 
 const ISSUER = 'shopr';
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_AGE_S = 60 * 60 * 24 * 7; // 7 days
 
 const key = () => new TextEncoder().encode(env().SESSION_SECRET);
@@ -39,7 +40,8 @@ export async function readSession(request: Request): Promise<string | null> {
   if (!token) return null;
   try {
     const { payload } = await jwtVerify(token, key(), { issuer: ISSUER, algorithms: ['HS256'] });
-    return typeof payload.sub === 'string' ? payload.sub : null;
+    // Only UUID subjects are valid user ids (older sessions held MongoDB ObjectIds).
+    return typeof payload.sub === 'string' && UUID.test(payload.sub) ? payload.sub : null;
   } catch {
     return null;
   }

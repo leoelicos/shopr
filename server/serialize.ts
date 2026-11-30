@@ -1,3 +1,4 @@
+import type * as schema from './db/schema.js';
 import type {
   Category as GqlCategory,
   Order as GqlOrder,
@@ -5,46 +6,21 @@ import type {
   User as GqlUser,
 } from './generated/resolvers.js';
 
-type Id = { toString(): string };
+type CategoryRow = typeof schema.categories.$inferSelect;
+export type ProductRow = typeof schema.products.$inferSelect;
+export type ProductWithCategory = ProductRow & { category: CategoryRow };
+type OrderRow = typeof schema.orders.$inferSelect;
+type OrderItemRow = typeof schema.orderItems.$inferSelect;
+export type OrderWithItems = OrderRow & { items: OrderItemRow[] };
+type UserRow = typeof schema.users.$inferSelect;
 
-export type LeanCategory = { _id: Id; name: string; slug: string };
-export type LeanProduct = {
-  _id: Id;
-  name: string;
-  slug: string;
-  tagline: string;
-  description: string;
-  image: string;
-  imageAlt: string;
-  priceCents: number;
-  quantity: number;
-  category: LeanCategory;
-};
-export type LeanOrder = {
-  _id: Id;
-  purchaseDate: Date;
-  totalCents: number;
-  checkoutSessionId?: string | null;
-  items: Array<{
-    product: Id;
-    slug: string;
-    name: string;
-    image: string;
-    imageAlt: string;
-    priceCents: number;
-    quantity: number;
-  }>;
-};
-export type LeanUser = { _id: Id; firstName: string; lastName: string; email: string; orders?: LeanOrder[] };
+/** GraphQL parent for User: orders are resolved lazily by the User.orders field resolver. */
+export type UserParent = Omit<GqlUser, 'orders'>;
 
-export const toCategory = (c: LeanCategory): GqlCategory => ({
-  id: c._id.toString(),
-  name: c.name,
-  slug: c.slug,
-});
+export const toCategory = (c: CategoryRow): GqlCategory => ({ id: c.id, name: c.name, slug: c.slug });
 
-export const toProduct = (p: LeanProduct): GqlProduct => ({
-  id: p._id.toString(),
+export const toProduct = (p: ProductWithCategory): GqlProduct => ({
+  id: p.id,
   name: p.name,
   slug: p.slug,
   tagline: p.tagline,
@@ -57,13 +33,13 @@ export const toProduct = (p: LeanProduct): GqlProduct => ({
   category: toCategory(p.category),
 });
 
-export const toOrder = (o: LeanOrder): GqlOrder => ({
-  id: o._id.toString(),
-  purchasedAt: new Date(o.purchaseDate).toISOString(),
+export const toOrder = (o: OrderWithItems): GqlOrder => ({
+  id: o.id,
+  purchasedAt: o.purchasedAt.toISOString(),
   totalCents: o.totalCents,
   itemCount: o.items.reduce((n, i) => n + i.quantity, 0),
   items: o.items.map((i) => ({
-    productId: i.product.toString(),
+    productId: i.productId,
     slug: i.slug,
     name: i.name,
     image: i.image,
@@ -73,12 +49,9 @@ export const toOrder = (o: LeanOrder): GqlOrder => ({
   })),
 });
 
-export const toUser = (u: LeanUser): GqlUser => ({
-  id: u._id.toString(),
+export const toUser = (u: Pick<UserRow, 'id' | 'firstName' | 'lastName' | 'email'>): UserParent => ({
+  id: u.id,
   firstName: u.firstName,
   lastName: u.lastName,
   email: u.email,
-  orders: (u.orders ?? [])
-    .toSorted((a, b) => +new Date(b.purchaseDate) - +new Date(a.purchaseDate))
-    .map(toOrder),
 });

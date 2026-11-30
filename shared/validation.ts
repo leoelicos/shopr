@@ -39,7 +39,7 @@ export const loginSchema = z.object({
 export const cartItemsSchema = z
   .array(
     z.object({
-      productId: z.string().regex(/^[a-f\d]{24}$/i, { error: 'Unknown product.' }),
+      productId: z.uuid({ error: 'Unknown product.' }),
       quantity: z.int().min(1).max(MAX_QTY_PER_LINE),
     }),
   )

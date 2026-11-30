@@ -16,6 +16,7 @@ const config: CodegenConfig = {
         enumsAsTypes: true,
         avoidOptionals: { field: true, inputValue: false, object: false },
         scalars,
+        mappers: { User: '../serialize.js#UserParent' },
       },
     },
     // TypedDocumentString for every `graphql(...)` call in the client.

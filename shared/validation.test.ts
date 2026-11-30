@@ -29,7 +29,7 @@ describe('validation', () => {
   });
 
   it('limits cart lines', () => {
-    const id = 'a'.repeat(24);
+    const id = '3f2a8c1e-5b7d-4e9a-8c6f-1d2e3f4a5b6c';
     expect(cartItemsSchema.safeParse([{ productId: id, quantity: 1 }]).success).toBe(true);
     expect(cartItemsSchema.safeParse([{ productId: id, quantity: 21 }]).success).toBe(false);
     expect(cartItemsSchema.safeParse([{ productId: 'nope', quantity: 1 }]).success).toBe(false);
