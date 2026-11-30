@@ -2,8 +2,8 @@ import { Stripe } from 'stripe';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { connectDb, disconnectDb } from './db.js';
 import { resetEnv } from './env.js';
-import { Product, User } from './models/index.js';
 import { seedDatabase } from './seed-data.js';
+import { createUser, getProduct, ordersFor } from './test-db.js';
 import { setStripe } from './stripe.js';
 import { handleStripeWebhook } from './webhook.js';
 
@@ -45,17 +45,11 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   vi.restoreAllMocks();
-  await seedDatabase();
-  const user = await User.create({
-    firstName: 'W',
-    lastName: 'H',
-    email: 'wh@example.com',
-    password: 'long enough pw',
-  });
-  const product = await Product.findOne({ slug: 'camera' }).lean();
-  userId = user.id;
-  productId = product?._id.toString() ?? '';
-  startStock = product?.quantity ?? 0;
+  await seedDatabase(await connectDb());
+  userId = await createUser('wh@example.com');
+  const product = await getProduct('camera');
+  productId = product.id;
+  startStock = product.quantity;
 
   vi.spyOn(stripe.checkout.sessions, 'retrieve').mockResolvedValue({
     id: 'cs_test_1',
@@ -71,7 +65,7 @@ describe('Stripe webhook', () => {
   it('rejects a bad signature', async () => {
     const res = await handleStripeWebhook(signed(event('cs_test_1'), 'whsec_wrong'));
     expect(res.status).toBe(400);
-    expect(await User.findById(userId).lean()).toMatchObject({ orders: [] });
+    expect(await ordersFor(userId)).toEqual([]);
   });
 
   it('rejects a missing signature', async () => {
@@ -84,10 +78,10 @@ describe('Stripe webhook', () => {
   it('records the order once, even when Stripe retries', async () => {
     expect((await handleStripeWebhook(signed(event('cs_test_1')))).status).toBe(200);
     expect((await handleStripeWebhook(signed(event('cs_test_1')))).status).toBe(200);
-    const user = await User.findById(userId).lean();
-    expect(user?.orders).toHaveLength(1);
-    expect(user?.orders[0]).toMatchObject({ checkoutSessionId: 'cs_test_1', totalCents: 79998 });
-    expect((await Product.findById(productId).lean())?.quantity).toBe(startStock - 2);
+    const orders = await ordersFor(userId);
+    expect(orders).toHaveLength(1);
+    expect(orders[0]).toMatchObject({ checkoutSessionId: 'cs_test_1', totalCents: 79998 });
+    expect((await getProduct('camera')).quantity).toBe(startStock - 2);
   });
 
   it('ignores unpaid sessions and unrelated events', async () => {
@@ -100,6 +94,6 @@ describe('Stripe webhook', () => {
     expect(
       (await handleStripeWebhook(signed({ ...event('cs_test_1'), type: 'customer.created' }))).status,
     ).toBe(200);
-    expect((await User.findById(userId).lean())?.orders).toHaveLength(0);
+    expect(await ordersFor(userId)).toHaveLength(0);
   });
 });

@@ -52,3 +52,14 @@ describe('cart store', () => {
     expect(saved.state).not.toHaveProperty('isOpen');
   });
 });
+
+describe('cart migration', () => {
+  it('drops carts saved before product ids became UUIDs', async () => {
+    localStorage.setItem(
+      'shopr-cart',
+      JSON.stringify({ state: { lines: [{ productId: 'a'.repeat(24), quantity: 1 }] }, version: 2 }),
+    );
+    await useCart.persist.rehydrate();
+    expect(useCart.getState().lines).toEqual([]);
+  });
+});
