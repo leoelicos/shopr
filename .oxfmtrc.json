@@ -10,6 +10,7 @@
     "package-lock.json",
     "dist/**",
     "playwright-report/**",
-    "test-results/**"
+    "test-results/**",
+    "drizzle/meta/**"
   ]
 }

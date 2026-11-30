@@ -41,5 +41,12 @@
     ],
     "react/exhaustive-effect-dependencies": "off"
   },
-  "ignorePatterns": ["dist", "src/gql/**", "server/generated/**", "playwright-report", "test-results"]
+  "ignorePatterns": [
+    "dist",
+    "src/gql/**",
+    "server/generated/**",
+    "playwright-report",
+    "test-results",
+    "drizzle"
+  ]
 }
