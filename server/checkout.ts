@@ -1,26 +1,30 @@
 import { randomUUID } from 'node:crypto';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { GraphQLError } from 'graphql';
-import { Types } from 'mongoose';
 import { cartItemsSchema, MAX_QTY_PER_LINE } from '../shared/validation.js';
 import type { Context } from './context.js';
+import type { Db } from './db.js';
+import * as schema from './db/schema.js';
 import { parseOrThrow, unauthenticated } from './errors.js';
-import { Product, User } from './models/index.js';
-import { toOrder, type LeanOrder, type LeanProduct } from './serialize.js';
+import { toOrder, type ProductRow } from './serialize.js';
 import { getStripe } from './stripe.js';
 
-type Line = { product: LeanProduct; quantity: number };
+const { orderItems, orders, products, users } = schema;
+
+type Line = { product: ProductRow; quantity: number };
 
 /** Validate the cart against the database: prices and stock come from the server, never the client. */
-async function priceCart(raw: unknown): Promise<Line[]> {
+async function priceCart(db: Db, raw: unknown): Promise<Line[]> {
   const items = parseOrThrow(cartItemsSchema, raw);
   const merged = new Map<string, number>();
   for (const i of items)
     merged.set(i.productId, Math.min((merged.get(i.productId) ?? 0) + i.quantity, MAX_QTY_PER_LINE));
 
-  const found = await Product.find({ _id: { $in: [...merged.keys()] } })
-    .populate('category')
-    .lean<LeanProduct[]>();
-  const byId = new Map(found.map((p) => [p._id.toString(), p]));
+  const found = await db
+    .select()
+    .from(products)
+    .where(inArray(products.id, [...merged.keys()]));
+  const byId = new Map(found.map((p) => [p.id, p]));
 
   return [...merged].map(([id, quantity]) => {
     const product = byId.get(id);
@@ -38,68 +42,67 @@ async function priceCart(raw: unknown): Promise<Line[]> {
   });
 }
 
-function orderFrom(lines: Line[], checkoutSessionId: string) {
-  return {
-    _id: new Types.ObjectId(),
-    purchaseDate: new Date(),
-    checkoutSessionId,
-    totalCents: lines.reduce((sum, l) => sum + l.product.priceCents * l.quantity, 0),
-    items: lines.map(({ product, quantity }) => ({
-      product: product._id,
-      slug: product.slug,
-      name: product.name,
-      image: product.image,
-      imageAlt: product.imageAlt,
-      priceCents: product.priceCents,
-      quantity,
-    })),
-  };
-}
-
 /**
- * Record an order exactly once per checkout session (atomic, idempotent),
- * then decrement stock for what was bought.
+ * Record an order exactly once per checkout session, in one transaction:
+ * the unique checkout_session_id makes retries (webhook + success page) no-ops,
+ * and stock is only decremented when the order row is actually inserted.
  */
-async function recordOrder(userId: string, lines: Line[], sessionId: string): Promise<void> {
-  const order = orderFrom(lines, sessionId);
-  const res = await User.updateOne(
-    { _id: userId, 'orders.checkoutSessionId': { $ne: sessionId } },
-    { $push: { orders: order } },
-  );
-  if (res.modifiedCount === 1) {
-    await Product.bulkWrite(
-      lines.map((l) => ({
-        updateOne: {
-          filter: { _id: l.product._id },
-          update: [{ $set: { quantity: { $max: [0, { $subtract: ['$quantity', l.quantity] }] } } }],
-        },
+async function recordOrder(db: Db, userId: string, lines: Line[], sessionId: string): Promise<void> {
+  if (lines.length === 0) return;
+  await db.transaction(async (tx) => {
+    const [order] = await tx
+      .insert(orders)
+      .values({
+        userId,
+        checkoutSessionId: sessionId,
+        totalCents: lines.reduce((sum, l) => sum + l.product.priceCents * l.quantity, 0),
+      })
+      .onConflictDoNothing({ target: orders.checkoutSessionId })
+      .returning({ id: orders.id });
+    if (!order) return; // already recorded
+
+    await tx.insert(orderItems).values(
+      lines.map(({ product, quantity }) => ({
+        orderId: order.id,
+        productId: product.id,
+        slug: product.slug,
+        name: product.name,
+        image: product.image,
+        imageAlt: product.imageAlt,
+        priceCents: product.priceCents,
+        quantity,
       })),
     );
-  }
+    for (const l of lines) {
+      await tx
+        .update(products)
+        .set({ quantity: sql`greatest(0, ${products.quantity} - ${l.quantity})` })
+        .where(eq(products.id, l.product.id));
+    }
+  });
 }
 
-async function findOrder(userId: string, sessionId: string) {
-  const user = await User.findOne(
-    { _id: userId, 'orders.checkoutSessionId': sessionId },
-    { orders: { $elemMatch: { checkoutSessionId: sessionId } } },
-  ).lean<{ orders: LeanOrder[] }>();
-  const order = user?.orders[0];
+async function findOrder(db: Db, userId: string, sessionId: string) {
+  const order = await db.query.orders.findFirst({
+    where: and(eq(orders.userId, userId), eq(orders.checkoutSessionId, sessionId)),
+    with: { items: true },
+  });
   return order ? toOrder(order) : null;
 }
 
 export async function createCheckoutSession(ctx: Context, rawItems: unknown) {
   if (!ctx.userId) throw unauthenticated();
-  const lines = await priceCart(rawItems);
+  const lines = await priceCart(ctx.db, rawItems);
   const stripe = getStripe();
 
   if (!stripe) {
     // Demo mode: no keys configured, so record the order without taking payment.
     const sessionId = `demo_${randomUUID()}`;
-    await recordOrder(ctx.userId, lines, sessionId);
+    await recordOrder(ctx.db, ctx.userId, lines, sessionId);
     return { url: `${ctx.origin}/success?session_id=${sessionId}`, demo: true };
   }
 
-  const user = await User.findById(ctx.userId).lean();
+  const [user] = await ctx.db.select({ email: users.email }).from(users).where(eq(users.id, ctx.userId));
   if (!user) throw unauthenticated();
   const publicImages = ctx.origin.startsWith('https://');
 
@@ -116,7 +119,7 @@ export async function createCheckoutSession(ctx: Context, rawItems: unknown) {
           name: product.name,
           description: product.tagline,
           ...(publicImages ? { images: [`${ctx.origin}/images/${product.image}-640.jpg`] } : {}),
-          metadata: { productId: product._id.toString() },
+          metadata: { productId: product.id },
         },
       },
     })),
@@ -132,6 +135,7 @@ export async function createCheckoutSession(ctx: Context, rawItems: unknown) {
  * times (success page, webhook retries): recordOrder is idempotent per session.
  */
 export async function fulfilCheckoutSession(
+  db: Db,
   sessionId: string,
   expectedUserId?: string,
 ): Promise<string | null> {
@@ -153,10 +157,9 @@ export async function fulfilCheckoutSession(
       ? product.metadata.productId
       : undefined;
   });
-  const found = await Product.find({ _id: { $in: ids.filter(Boolean) } })
-    .populate('category')
-    .lean<LeanProduct[]>();
-  const byId = new Map(found.map((p) => [p._id.toString(), p]));
+  const wanted = ids.filter((x): x is string => Boolean(x));
+  const found = wanted.length ? await db.select().from(products).where(inArray(products.id, wanted)) : [];
+  const byId = new Map(found.map((p) => [p.id, p]));
   const lines: Line[] = lineItems.data.flatMap((li, i) => {
     const product = byId.get(ids[i] ?? '');
     return product
@@ -169,15 +172,15 @@ export async function fulfilCheckoutSession(
       : [];
   });
 
-  await recordOrder(userId, lines, sessionId);
+  await recordOrder(db, userId, lines, sessionId);
   return userId;
 }
 
 export async function checkoutResult(ctx: Context, sessionId: string) {
   if (!ctx.userId) throw unauthenticated();
-  const existing = await findOrder(ctx.userId, sessionId);
+  const existing = await findOrder(ctx.db, ctx.userId, sessionId);
   if (existing || sessionId.startsWith('demo_')) return existing;
 
-  const userId = await fulfilCheckoutSession(sessionId, ctx.userId);
-  return userId ? findOrder(ctx.userId, sessionId) : null;
+  const userId = await fulfilCheckoutSession(ctx.db, sessionId, ctx.userId);
+  return userId ? findOrder(ctx.db, ctx.userId, sessionId) : null;
 }

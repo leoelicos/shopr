@@ -35,9 +35,8 @@ export async function handleStripeWebhook(request: Request): Promise<Response> {
   if (HANDLED.has(event.type)) {
     const session = event.data.object as { id: string; object: string };
     if (session.object === 'checkout.session') {
-      await connectDb();
       // Re-fetches the session from Stripe, so only trusted, paid data is recorded.
-      await fulfilCheckoutSession(session.id);
+      await fulfilCheckoutSession(await connectDb(), session.id);
     }
   }
   return json(200, { received: true });

@@ -1,4 +1,7 @@
+import type { Db } from './db.js';
+
 export type Context = {
+  db: Db;
   request: Request;
   /** Signed-in user id, or null for guests. */
   userId: string | null;

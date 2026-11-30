@@ -4,7 +4,7 @@ const DEV_SECRET = 'dev-only-insecure-session-secret-change-me!!';
 
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-  MONGODB_URI: z
+  DATABASE_URL: z
     .string()
     .trim()
     .optional()
